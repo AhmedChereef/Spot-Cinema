@@ -1,18 +1,21 @@
 {
   "name": "spotcinema",
-  "version": "0.6.2",
+  "version": "0.8.0",
   "description": "spotCinema: a daily snapshot and cautious wrapper API for public elCinema movie showtimes.",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
-    "snapshot": "node scripts/build-snapshot.js",
-    "test": "node --test test/http.test.js test/parsers.test.js test/time-utils.test.js test/location-utils.test.js",
-    "test:live": "node test/live.test.js"
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "preview": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "snapshot": "node --env-file-if-exists=.env scripts/build-snapshot.js",
+    "test": "node --test test/http.test.js test/parsers.test.js test/time-utils.test.js test/location-utils.test.js test/verify-snapshot.test.js",
+    "test:live": "node test/live.test.js",
+    "verify:snapshot": "node scripts/verify-snapshot.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "keywords": [
     "elcinema",
@@ -24,5 +27,8 @@
   "dependencies": {
     "cheerio": "^1.2.0",
     "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
   }
 }

@@ -147,21 +147,27 @@ export async function getCinemaMovieDetails(movieId, theaterId, date) {
   };
 }
 
+async function getLocalizedLocationPages(path) {
+  const [arabic, english] = await Promise.allSettled([getHtml(path), getHtml(`/en${path}`)]);
+  if (arabic.status === "rejected" && english.status === "rejected") throw arabic.reason;
+  return [
+    arabic.status === "fulfilled" ? arabic.value.html : "",
+    english.status === "fulfilled" ? english.value.html : "",
+  ];
+}
+
 export async function getEgyptLocations() {
-  const [arabic, english] = await Promise.all([getHtml("/theater/1/"), getHtml("/en/theater/1/")]);
+  const [arabic, english] = await getLocalizedLocationPages("/theater/EG/");
   return {
     country: { id: "1", nameAr: "مصر", nameEn: "Egypt" },
-    cities: mergeLocalizedLocations(parseCities(arabic.html), parseCities(english.html)),
+    cities: mergeLocalizedLocations(parseCities(arabic), parseCities(english)),
   };
 }
 
 export async function getEgyptAreas(cityId) {
-  const [arabic, english] = await Promise.all([
-    getHtml(`/theater/1/${cityId}`),
-    getHtml(`/en/theater/1/${cityId}`),
-  ]);
+  const [arabic, english] = await getLocalizedLocationPages(`/theater/EG/${cityId}`);
   return {
     cityId: String(cityId),
-    areas: mergeLocalizedLocations(parseAreas(arabic.html, cityId), parseAreas(english.html, cityId)),
+    areas: mergeLocalizedLocations(parseAreas(arabic, cityId), parseAreas(english, cityId)),
   };
 }

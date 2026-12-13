@@ -18,23 +18,29 @@ function log(message) {
   console.log(`[snapshot ${new Date().toISOString()}] ${message}`);
 }
 
-async function buildLocations() {
-  const base = await getEgyptLocations();
+async function buildLocations(cityIds) {
+  let base;
+  try {
+    base = await getEgyptLocations();
+  } catch (error) {
+    log(`Location directory unavailable: ${error.message}`);
+    return { cities: [], areasByCity: {} };
+  }
   const areasByCity = {};
-  for (const [index, city] of base.cities.entries()) {
+  for (const [index, cityId] of [...cityIds].entries()) {
     try {
-      const data = await getEgyptAreas(city.id);
-      areasByCity[city.id] = data.areas;
-      log(`Locations ${index + 1}/${base.cities.length}: ${city.nameEn || city.nameAr}`);
+      const data = await getEgyptAreas(cityId);
+      areasByCity[cityId] = data.areas;
+      const city = base.cities.find((item) => item.id === cityId);
+      log(`Locations ${index + 1}/${cityIds.size}: ${city?.nameEn || city?.nameAr || cityId}`);
     } catch (error) {
-      areasByCity[city.id] = [];
-      log(`Location warning for city ${city.id}: ${error.message}`);
+      log(`Location warning for city ${cityId}: ${error.message}`);
     }
   }
   return { ...base, areasByCity };
 }
 
-async function enrichTheaters(day, theaterCache) {
+async function enrichTheaters(day, theaterCache, movieId) {
   await Promise.all(day.cinemas.map(async (cinema) => {
     let theater = theaterCache.get(cinema.theaterId);
     if (!theater) {
@@ -47,9 +53,12 @@ async function enrichTheaters(day, theaterCache) {
       }
       theaterCache.set(cinema.theaterId, theater);
     }
-    Object.assign(cinema, theater, {
+    const { bookingLinks, ...theaterDetails } = theater;
+    Object.assign(cinema, theaterDetails, {
       theater: cinema.theater || theater.name,
       detailsStatus: theater.detailsStatus || "available",
+      // Direct movie-at-cinema booking link when elCinema lists one; otherwise null.
+      bookingUrl: bookingLinks?.[String(movieId)] || cinema.bookingUrl || null,
     });
   }));
 }
@@ -65,9 +74,11 @@ async function buildMovie(movie, index, total, theaterCache) {
       includePrices: true,
     });
     const day = data.dates[0];
-    await enrichTheaters(day, theaterCache);
-    days.push(day);
+    await enrichTheaters(day, theaterCache, movie.id);
+    if (day.cinemas.length) days.push(day);
   }
+
+  if (!days.length) throw new Error("No cinema sessions were found for this movie.");
 
   log(`Movies ${index + 1}/${total}: ${movie.title} (${days.length} days)`);
   return {
@@ -83,7 +94,6 @@ async function buildMovie(movie, index, total, theaterCache) {
 
 async function main() {
   log("Starting daily snapshot");
-  const locations = await buildLocations();
   const { movies: catalog } = await getNowPlaying();
   const theaterCache = new Map();
   const movies = [];
@@ -100,21 +110,30 @@ async function main() {
 
   if (!movies.length) throw new Error("Snapshot aborted because no movie schedules could be collected.");
 
-  const generatedAt = new Date().toISOString();
   const cinemaIds = new Set();
+  const cityIds = new Set();
+  const sessionTimes = [];
   let sessionCount = 0;
   for (const movie of movies) {
     for (const day of movie.dates) {
       for (const cinema of day.cinemas) {
         cinemaIds.add(cinema.theaterId);
+        if (cinema.location?.city?.id) cityIds.add(cinema.location.city.id);
         sessionCount += cinema.showtimes.length;
+        for (const showtime of cinema.showtimes) sessionTimes.push(Date.parse(showtime.startsAt));
       }
     }
+  }
+  if (!cityIds.size) throw new Error("Snapshot aborted because no cinema locations could be collected.");
+  const locations = await buildLocations(cityIds);
+  const generatedAt = new Date();
+  if (!sessionTimes.some((startsAt) => startsAt >= generatedAt.getTime())) {
+    throw new Error("Snapshot aborted because no upcoming showtimes could be collected.");
   }
 
   const snapshot = {
     schemaVersion: 1,
-    generatedAt,
+    generatedAt: generatedAt.toISOString(),
     timeZone: "Africa/Cairo",
     source: "elCinema public pages",
     stats: {

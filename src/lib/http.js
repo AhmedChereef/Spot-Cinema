@@ -144,8 +144,9 @@ async function openTheaterSession(theaterId) {
 }
 
 export async function getTheaterDetailsHtml(theaterId) {
-  const session = await openTheaterSession(theaterId);
-  return { html: session.html, cache: session.cache };
+  const session = cache.get(`SESSION:theater:${theaterId}`);
+  if (session) return { html: session.html, cache: "hit" };
+  return getHtml(`/en/theater/${theaterId}/`);
 }
 
 export async function getTheaterShowtimesHtml(theaterId, date) {
