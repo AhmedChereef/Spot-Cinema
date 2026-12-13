@@ -19,24 +19,30 @@ function parseOptions(html, selector, pattern) {
 }
 
 export function parseCities(html) {
-  return parseOptions(html, "#static-city-selector", /\/theater\/1\/(\d+)\/?$/);
+  return parseOptions(html, "#static-city-selector", /\/theater\/(?:EG|1)\/(\d+)\/?$/i);
 }
 
 export function parseAreas(html, cityId) {
   return parseOptions(
     html,
     "#static-district-selector",
-    new RegExp(`/theater/1/${cityId}/(\\d+)/?$`),
+    new RegExp(`/theater/(?:EG|1)/${cityId}/(\\d+)/?$`, "i"),
   );
 }
 
 export function mergeLocalizedLocations(arabic, english) {
+  const arabicById = new Map(arabic.map((item) => [item.id, item]));
   const englishById = new Map(english.map((item) => [item.id, item]));
-  return arabic.map((item) => ({
-    id: item.id,
-    nameAr: item.name,
-    nameEn: englishById.get(item.id)?.name || item.name,
-    sourceUrl: englishById.get(item.id)?.sourceUrl || item.sourceUrl,
-  }));
+  const ids = new Set([...arabicById.keys(), ...englishById.keys()]);
+  return [...ids].map((id) => {
+    const ar = arabicById.get(id);
+    const en = englishById.get(id);
+    return {
+      id,
+      nameAr: ar?.name || null,
+      nameEn: en?.name || ar?.name || null,
+      sourceUrl: en?.sourceUrl || ar?.sourceUrl,
+    };
+  });
 }
 

@@ -116,6 +116,18 @@ export function parseTheaterMoviePrices(html, movieId, date) {
   return sessions;
 }
 
+export function parseTheaterBookingLinks(html, theaterId) {
+  const $ = cheerio.load(html);
+  const links = {};
+  $('a[href*="/booking/"]').each((_, link) => {
+    const href = $(link).attr("href") || "";
+    const match = href.match(/\/booking\/(\d+)\/(\d+)\/?(?:[?#].*)?$/);
+    if (!match || (theaterId && match[2] !== String(theaterId))) return;
+    if (!links[match[1]]) links[match[1]] = absoluteElCinemaUrl(href);
+  });
+  return links;
+}
+
 export function parseTheaterDetails(html, theaterId) {
   const $ = cheerio.load(html);
   const info = $('a[href="#google-map-theater"]').closest("ul.unstyled.no-margin");
@@ -125,21 +137,21 @@ export function parseTheaterDetails(html, theaterId) {
   const phone = cleanText(phoneItem.text()) || null;
   const location = { country: null, city: null, area: null };
 
-  info.find('a[href*="/theater/1"]').each((_, link) => {
+  info.find('a[href*="/theater/"]').each((_, link) => {
     const href = $(link).attr("href") || "";
     const name = cleanText($(link).text());
-    let match = href.match(/\/theater\/1\/(\d+)\/(\d+)\/?$/);
+    let match = href.match(/\/theater\/(?:EG|1)\/(\d+)\/(\d+)\/?$/i);
     if (match) {
       location.area = { id: match[2], name };
       if (!location.city) location.city = { id: match[1], name: null };
       return;
     }
-    match = href.match(/\/theater\/1\/(\d+)\/?$/);
+    match = href.match(/\/theater\/(?:EG|1)\/(\d+)\/?$/i);
     if (match) {
       location.city = { id: match[1], name };
       return;
     }
-    if (/\/theater\/1\/?$/.test(href)) location.country = { id: "1", name };
+    if (/\/theater\/(?:EG|1)\/?$/i.test(href)) location.country = { id: "1", name };
   });
 
   const mapUrl = $("iframe#google-map-theater").attr("src") || "";
@@ -161,6 +173,7 @@ export function parseTheaterDetails(html, theaterId) {
     phone,
     location,
     coordinates,
+    bookingLinks: parseTheaterBookingLinks(html, theaterId),
     theaterUrl: absoluteElCinemaUrl(`/en/theater/${theaterId}/`),
   };
 }

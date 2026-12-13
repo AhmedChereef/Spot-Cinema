@@ -61,6 +61,7 @@
       .header-status { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
       .status-copy { display: grid; justify-items: end; gap: 2px; min-width: 0; }
       .status-copy .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 440px; }
+      .freshness-notice { margin-bottom: 24px; padding: 12px 16px; border: 1px solid #695123; border-radius: var(--radius-sm); background: #322812; color: var(--gold); line-height: 1.6; }
 
       main { padding: 54px 0 110px; }
       .hero { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr); gap: 22px; align-items: stretch; }
@@ -247,6 +248,7 @@
     </header>
 
     <main id="top" class="shell">
+      <div id="freshness-notice" class="freshness-notice" role="status" hidden></div>
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
           <span class="eyebrow">● كل الأفلام والمواعيد والأسعار في مكان واحد</span>
@@ -272,7 +274,7 @@
 
       <section id="movies" class="section" aria-labelledby="movies-title">
         <div class="section-heading">
-          <div class="heading-copy"><span class="eyebrow">دلوقتي في السينمات</span><h2 id="movies-title">يعرض حاليًا</h2></div>
+          <div class="heading-copy"><h2 id="movies-title">يعرض حاليًا</h2></div>
           <span id="movie-count" class="meta">جاري تحميل الأفلام…</span>
         </div>
         <div id="movie-grid" class="movie-grid" aria-live="polite"></div>
@@ -324,6 +326,7 @@
         movieSearch: document.querySelector("#movie-search"),
         movieGrid: document.querySelector("#movie-grid"),
         movieCount: document.querySelector("#movie-count"),
+        moviesTitle: document.querySelector("#movies-title"),
         dateRow: document.querySelector("#date-row"),
         city: document.querySelector("#city"),
         areaToggle: document.querySelector("#area-toggle"),
@@ -337,6 +340,7 @@
         locationStatus: document.querySelector("#location-status"),
         reload: document.querySelector("#reload"),
         freshness: document.querySelector("#freshness"),
+        freshnessNotice: document.querySelector("#freshness-notice"),
         stats: document.querySelector("#stats"),
         progress: document.querySelector("#progress"),
         results: document.querySelector("#results"),
@@ -346,6 +350,7 @@
       let selectedMovieId = null;
       let selectedDate = null;
       let userLocation = null;
+      let resultMode = "next";
       let availableLocations = { cities: [], areasByCity: {} };
       const selectedAreaIds = new Set();
 
@@ -372,6 +377,20 @@
 
       function formatUpdatedAt(value) {
         return new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Cairo" }).format(new Date(value));
+      }
+
+      function showFreshness() {
+        const snapshotAge = Date.now() - Date.parse(snapshot.generatedAt);
+        const stale = snapshotAge > 36 * 60 * 60 * 1000;
+        const latestUpdate = formatUpdatedAt(snapshot.generatedAt);
+        elements.freshness.textContent = `آخر تحديث: ${latestUpdate}`;
+        elements.freshness.classList.toggle("badge-live", !stale);
+        elements.freshness.classList.toggle("badge-gold", stale);
+        elements.moviesTitle.textContent = stale ? "الأفلام في آخر تحديث" : "يعرض حاليًا";
+        elements.freshnessNotice.textContent = stale
+          ? `آخر تحديث كان ${latestUpdate}. مواعيد العرض والأسعار ممكن تكون اتغيّرت. اتأكد من السينما قبل ما تروح.`
+          : "";
+        elements.freshnessNotice.hidden = !stale;
       }
 
       function updateCurrentTime() {
@@ -496,7 +515,16 @@
         return showtimes.map((show) => `<span class="time">${escapeHtml(show.time)} · ${priceMarkup(show)}${show.experience ? ` · ${escapeHtml(show.experience)}` : ""}</span>`).join("");
       }
 
+      function bookingMarkup(cinema, className, bookLabel, pageLabel, footer = false) {
+        const direct = Boolean(cinema.bookingUrl);
+        const url = cinema.bookingUrl || cinema.theaterUrl;
+        if (!url) return "";
+        const link = `<a class="${direct ? className : className.replace("btn-primary", "")}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${direct ? bookLabel : pageLabel}</a>`;
+        return footer ? `<div class="cinema-footer">${link}</div>` : link;
+      }
+
       function renderResults() {
+        resultMode = "day";
         const movie = selectedMovie();
         const day = movie?.dates.find((item) => item.date === selectedDate);
         elements.results.hidden = false;
@@ -521,7 +549,7 @@
                 ${cinema.distanceKm != null ? `<span class="badge badge-blue">${escapeHtml(formatDistance(cinema.distanceKm))}</span>` : ""}
               </div>
               <div class="times">${renderTimes(cinema.showtimes)}</div>
-              ${cinema.bookingUrl ? `<div class="cinema-footer"><a class="btn btn-small" href="${escapeHtml(cinema.bookingUrl)}" target="_blank" rel="noreferrer">🎟 الحجز على elCinema</a></div>` : ""}
+              ${bookingMarkup(cinema, "btn btn-small", "🎟 احجز على elCinema", "ℹ️ صفحة السينما على elCinema", true)}
             </article>`;
           }).join("")}</div>` : `<div class="empty-state">${nearbyMode ? `مفيش سينمات تعرض الفيلم داخل نطاق ${escapeHtml(radiusKm)} كم. جرّب نطاق أكبر.` : "مفيش سينمات مطابقة للمكان المختار. جرّب محافظة أو مناطق تانية."}</div>`}`;
 
@@ -529,6 +557,7 @@
       }
 
       function renderNearestShowing() {
+        resultMode = "next";
         const movie = selectedMovie();
         const now = new Date();
         if (!movie) return;
@@ -557,7 +586,7 @@
                 <div class="detail-row"><span>⌖ ${escapeHtml(locationText)}</span>${cinema.distanceKm != null ? `<span class="badge badge-blue">${escapeHtml(formatDistance(cinema.distanceKm))}</span>` : ""}<span>${priceMarkup(showtime)}</span>${showtime.experience ? `<span class="badge">${escapeHtml(showtime.experience)}</span>` : ""}</div>
                 ${cinema.address ? `<span class="meta">${escapeHtml(cinema.address)}</span>` : ""}
               </div>
-              ${cinema.bookingUrl ? `<a class="btn btn-primary" href="${escapeHtml(cinema.bookingUrl)}" target="_blank" rel="noreferrer">🎟 احجز الآن</a>` : ""}
+              ${bookingMarkup(cinema, "btn btn-primary", "🎟 احجز الآن", "ℹ️ صفحة السينما")}
             </div>
           </article>
           ${alternatives.length ? `<div><div class="section-heading"><div class="heading-copy"><h3>اختيارات تانية بعدها</h3><span class="meta">مرتبة حسب أقرب ميعاد متاح</span></div></div><div class="alternatives">${alternatives.map((showing) => {
@@ -568,13 +597,19 @@
         elements.progress.textContent = `حسبنا أقرب ميعاد من الساعة ${new Intl.DateTimeFormat("ar-EG", { timeStyle: "short", timeZone: "Africa/Cairo" }).format(now)}.`;
       }
 
+      function refreshVisibleResults() {
+        if (elements.results.hidden) return;
+        if (resultMode === "day") renderResults();
+        else renderNearestShowing();
+      }
+
       function clearUserLocation(render = true) {
         userLocation = null;
         elements.radius.disabled = true;
         elements.clearLocation.hidden = true;
         elements.locate.textContent = "⌖ استخدم موقعي";
         elements.locationStatus.textContent = "تم إلغاء الموقع. اختار المحافظة والمناطق يدويًا.";
-        if (render && !elements.results.hidden) renderResults();
+        if (render) refreshVisibleResults();
       }
 
       function locateUser() {
@@ -610,13 +645,16 @@
           const suffix = force ? `?v=${Date.now()}` : "";
           const response = await fetch(`./data/snapshot.json${suffix}`, { cache: force ? "reload" : "default" });
           if (!response.ok) throw new Error(`ملف البيانات غير متاح (HTTP ${response.status}).`);
-          snapshot = await response.json();
-          if (!Array.isArray(snapshot.movies) || !snapshot.generatedAt) throw new Error("ملف البيانات غير صالح.");
-          selectedMovieId = snapshot.movies[0]?.id || null;
+          const freshSnapshot = await response.json();
+          if (!Array.isArray(freshSnapshot?.movies) || !Number.isFinite(Date.parse(freshSnapshot.generatedAt)) || !freshSnapshot.stats) {
+            throw new Error("ملف البيانات غير صالح.");
+          }
+          snapshot = freshSnapshot;
+          selectedMovieId = snapshot.movies.find((movie) => movie.id === selectedMovieId)?.id || snapshot.movies[0]?.id || null;
           elements.movieSearch.disabled = false;
           elements.nearest.disabled = !selectedMovieId;
           elements.locate.disabled = false;
-          elements.freshness.textContent = `آخر تحديث: ${formatUpdatedAt(snapshot.generatedAt)}`;
+          showFreshness();
           elements.stats.textContent = `${snapshot.stats.movies} فيلم · ${snapshot.stats.cinemas} سينما · ${snapshot.stats.sessions} ميعاد`;
           renderMovieCards();
           loadDates();
@@ -624,8 +662,14 @@
           elements.progress.textContent = "البيانات جاهزة — اختار فيلم أو اضغط أقرب ميعاد.";
           if (selectedMovieId) renderNearestShowing();
         } catch (error) {
+          if (snapshot) {
+            elements.progress.textContent = "تعذّر التحقق من تحديث جديد. بنعرض آخر بيانات اتحمّلت.";
+            return;
+          }
+          elements.freshness.classList.remove("badge-live");
           elements.freshness.textContent = "البيانات غير متاحة";
-          elements.progress.textContent = `${error.message} شغّل npm run snapshot مرة أولى.`;
+          elements.progress.textContent = "تعذّر تحميل البيانات. جرّب زر التحديث بعد شوية.";
+          elements.movieCount.textContent = "—";
           elements.movieGrid.innerHTML = `<div class="empty-search">تعذّر تحميل الأفلام حاليًا.</div>`;
         } finally {
           elements.reload.disabled = false;
@@ -652,12 +696,14 @@
       elements.city.addEventListener("change", () => {
         if (userLocation) clearUserLocation(false);
         loadAreas();
+        refreshVisibleResults();
       });
       elements.areaToggle.addEventListener("click", () => { elements.areaMenu.hidden = !elements.areaMenu.hidden; });
       elements.areaMenu.addEventListener("change", (event) => {
         if (!event.target.matches('input[type="checkbox"]')) return;
         if (event.target.checked) selectedAreaIds.add(event.target.value); else selectedAreaIds.delete(event.target.value);
         updateAreaLabel();
+        refreshVisibleResults();
       });
       document.addEventListener("click", (event) => { if (!event.target.closest(".area-picker")) elements.areaMenu.hidden = true; });
       elements.results.addEventListener("click", (event) => {

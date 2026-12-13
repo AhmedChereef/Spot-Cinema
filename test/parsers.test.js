@@ -4,6 +4,7 @@ import { mergeLocalizedLocations, parseAreas, parseCities } from "../src/parsers
 import { mergeLocalizedMovies, parseNowPlaying } from "../src/parsers/movies.js";
 import {
   parseMovieShowtimes,
+  parseTheaterBookingLinks,
   parseTheaterDetails,
   parseTheaterMoviePrices,
 } from "../src/parsers/showtimes.js";
@@ -104,10 +105,58 @@ test("parses theater location and coordinates", () => {
   assert.equal(theater.coordinates.longitude, 31.33);
 });
 
+test("supports the current Egypt country-code routes for cities, areas and cinemas", () => {
+  const ar = '<select id="static-city-selector"><option value="/theater/EG/1">القاهرة</option></select>';
+  const en = '<select id="static-city-selector"><option value="/en/theater/EG/1">Cairo</option><option value="/en/theater/EG/2">Alexandria</option></select>';
+  const cities = mergeLocalizedLocations(parseCities(ar), parseCities(en));
+  assert.equal(cities[0].nameAr, "القاهرة");
+  assert.equal(cities[1].nameEn, "Alexandria");
+  const area = '<select id="static-district-selector"><option value="/theater/EG/1/33">المعادي</option></select>';
+  assert.equal(parseAreas(area, "1")[0].id, "33");
+
+  const theater = parseTheaterDetails(`
+    <ul class="unstyled no-margin">
+      <li><a href="#google-map-theater">map</a> Palestine St., New Maadi</li>
+      <li><a href="/en/theater/EG/1/33">Maadi</a><a href="/en/theater/EG/1">Cairo</a><a href="/en/theater/EG/">Egypt</a></li>
+    </ul>`, "3101019");
+  assert.deepEqual(theater.location, {
+    country: { id: "1", name: "Egypt" },
+    city: { id: "1", name: "Cairo" },
+    area: { id: "33", name: "Maadi" },
+  });
+});
+
 test("ignores missing zero coordinates from theater maps", () => {
   const html = `<h1><span class="left">No Map Cinema</span></h1>
     <ul class="unstyled no-margin"><li><a href="#google-map-theater">map</a> Test Street</li></ul>
     <iframe id="google-map-theater" src="https://maps.google.com/maps?q=0,0&output=embed"></iframe>`;
   const theater = parseTheaterDetails(html, "3100001");
   assert.equal(theater.coordinates, null);
+});
+
+test("extracts direct booking links per movie for a theater and ignores generic or other-theater links", () => {
+  const html = `<a href="/en/booking/">Buy tickets</a>
+    <a href="/en/booking/2100835/3101119/">Buy tickets</a>
+    <a href="/en/booking/2100998/3101119">Buy tickets</a>
+    <a href="/en/booking/2100998/3109999/">Other cinema</a>
+    <a href="/en/booking/2100835/">Movie only</a>`;
+  const links = parseTheaterBookingLinks(html, "3101119");
+  assert.deepEqual(links, {
+    2100835: "https://elcinema.com/en/booking/2100835/3101119/",
+    2100998: "https://elcinema.com/en/booking/2100998/3101119",
+  });
+  assert.deepEqual(parseTheaterDetails(html, "3101119").bookingLinks, links);
+});
+
+test("parses real-site price rows with lowercase times and multi-line prices", () => {
+  const html = `<div class="row"><a href="/en/work/2096705/">Jumbo</a>
+    <div class="swiper-slide"><h6 class="section-title"><strong>Standard</strong></h6>
+    <table class="showtimes"><tr class=""><td></td><td><strong>10:15 am</strong></td><td><span class="price">
+      100
+      EGP
+    </span></td></tr></table></div></div>`;
+  const [session] = parseTheaterMoviePrices(html, "2096705", "2026-12-13");
+  assert.equal(session.time24, "10:15");
+  assert.equal(session.price, 100);
+  assert.equal(session.currency, "EGP");
 });

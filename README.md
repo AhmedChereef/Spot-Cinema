@@ -1,4 +1,6 @@
-# spotCinema / elCinema Unofficial API — v0.6.2
+# spotCinema — Cloudflare Workers v0.8.0
+
+النسخة دي تنشر واجهة spotCinema على Cloudflare Workers. كل يوم GitHub Actions يشغّل كود Node.js علشان يجمع مواعيد السينمات وأسعارها من elCinema، وبعدين ينشر الواجهة مع ملف البيانات الجديد. تقدر تشتغل على المشروع باستخدام Claude Code. ابدأ من [دليل التشغيل والنشر](DEPLOY-CLOUDFLARE.md).
 
 > Spot the right movie, time, place, and price.
 
@@ -8,10 +10,10 @@ A small Node.js wrapper around public elCinema pages. It converts current movies
 
 ## Run it
 
-Requirements: Node.js 20 or newer.
+Requirements: Node.js 24 LTS, as specified in `.nvmrc`.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 npm start
 ```
@@ -21,7 +23,7 @@ Open <http://localhost:3000> to try the Arabic playground.
 For responsible requests, edit `.env` and replace the default user agent with a real contact email:
 
 ```env
-ELCINEMA_USER_AGENT=SpotCinemaPrototype/0.6.2 (+you@example.com)
+ELCINEMA_USER_AGENT=SpotCinemaPrototype/0.8.0 (+you@example.com)
 ```
 
 ## Build the fast daily snapshot
@@ -39,7 +41,7 @@ The generator stores up to seven available days in `public/data/snapshot.json`. 
 SNAPSHOT_DAYS=3 npm run snapshot
 ```
 
-The write is atomic: the previous valid snapshot remains available if a collection run fails before completion. The website displays the snapshot's last-update time and has a button that checks whether a newer file was published.
+The write is atomic. The website displays the snapshot's last-update time and warns when the snapshot is over 36 hours old. The browser's refresh button checks for a newer deployed file.
 
 Transient elCinema `502`, `503`, and `504` responses, connection errors, and timeouts are retried automatically up to five times. The default backoff is 1.5, 3, 6, then 12 seconds and can be adjusted with `REQUEST_MAX_ATTEMPTS` and `REQUEST_RETRY_BASE_MS`.
 
@@ -49,12 +51,14 @@ The included `.github/workflows/daily-snapshot.yml` workflow:
 
 1. Runs automatically every day at 03:17 UTC.
 2. Generates a fresh seven-day snapshot.
-3. Publishes `public/` to GitHub Pages.
+3. Publishes `public/` to Cloudflare Workers if the generated snapshot contains upcoming showtimes.
 4. Can also be started manually from the Actions tab.
 
-After pushing this folder to a GitHub repository, open **Settings → Pages → Build and deployment**, select **GitHub Actions**, then run **Daily cinema snapshot** once. The deployed website is static, so neither this Node server nor your computer needs to remain running.
+See [deployment instructions](DEPLOY-CLOUDFLARE.md) for the required Cloudflare secrets and the first workflow run. After a failed refresh, the previous deployment continues serving the last successful snapshot.
 
-## API
+## Local Node API
+
+These optional endpoints are available when you run `npm start`. The Cloudflare website reads the generated file at `/data/snapshot.json`.
 
 ### Health
 
@@ -82,7 +86,7 @@ GET /api/movies/2097700/showtimes?date=2026-07-18
 GET /api/movies/2097700/showtimes?date=2026-07-18&includePrices=true
 ```
 
-The bulk endpoint now checks every listed cinema by default. Because this needs an extra upstream request per cinema, the browser playground uses the progressive endpoint below so results appear one cinema at a time instead of blocking the whole page.
+The bulk endpoint can collect prices for multiple cinemas. The website reads the previously collected prices from the deployed snapshot.
 
 ### One cinema: prices and location
 
@@ -99,13 +103,11 @@ GET /api/locations/1/areas
 
 Location names are returned in Arabic and English from elCinema's own cinema directory. No external map API or API key is needed for these dropdowns.
 
-The **Use my location** button calculates distances inside the browser and filters cinemas within a 5, 10, 25, 50, or 100 km radius. The visitor's coordinates are not stored in the snapshot or sent to this application. Browser geolocation requires HTTPS or localhost; GitHub Pages already uses HTTPS.
+The **Use my location** button calculates distances inside the browser and filters cinemas within a 5, 10, 25, 50, or 100 km radius. The visitor's coordinates are not stored in the snapshot or sent to this application. Browser geolocation requires HTTPS or localhost; Cloudflare serves the production site over HTTPS.
 
 The **Next showtime from now** button checks the current time in Cairo and searches every cached day for the selected movie. It respects the active city, area, or nearby-radius filter, then shows the cinema, ticket price, experience, distance, and the two next alternatives.
 
 The v0.6.0 mobile-first interface adds a searchable poster gallery, date chips, a clearer location card, a highlighted best-showing recommendation, and compact cinema cards while preserving every collected showtime and ticket price. Starting with v0.6.2, the governorate and area filters are built from the cinemas that actually show the selected movie, with the separately collected location list used only for Arabic labels. This keeps the filters available even when the general locations request is incomplete.
-
-Version 0.6.1 makes the daily snapshot resilient to temporary elCinema gateway outages and upgrades every workflow action to a current Node 24-based release: `actions/checkout@v7`, `actions/setup-node@v7`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5`, and `actions/deploy-pages@v5`.
 
 Each cinema returns a `pricesStatus` value:
 
@@ -120,8 +122,15 @@ Each cinema returns a `pricesStatus` value:
 - Schedule entries before 6:00 AM are treated as after-midnight sessions belonging to the previous cinema schedule day.
 - The wrapper only accepts fixed elCinema routes; it does not proxy arbitrary URLs.
 - The live API cache is in memory. The daily snapshot is a persistent static JSON file and does not require Redis.
-- If one movie fails during a daily run, the snapshot records that failure and publishes the other successful movies. It never replaces a snapshot when every movie fails.
+- If one movie fails during a daily run, the snapshot records that failure and can publish the other successful movies. Publishing requires upcoming sessions.
 - HTML structures can change. Parser tests catch expected structure, but a live health check is still useful.
+
+## v0.8.0 notes
+
+- Direct booking links are collected per movie and cinema from each theater page (`/en/booking/<movie>/<theater>/`); cinemas without one link to their elCinema page.
+- `/theater/EG/` routes (Arabic and `/en/`) are verified against the live site; the legacy `/theater/1/` form is still accepted.
+- The workflow reuses the last published snapshot for code deploys when collection fails (set the `SITE_URL` repository variable), and never republishes old data on the daily schedule.
+- No preview snapshot is bundled. Real data is generated by the first workflow run or by `npm run snapshot`.
 
 ## Tests
 
@@ -132,9 +141,3 @@ npm run test:live
 
 The regular tests use local HTML samples. The live test makes real requests to elCinema and should not be run repeatedly.
 
-## Suggested next steps
-
-1. Add requested-time and maximum-price filters.
-2. Store normalized cinema data in PostgreSQL/Supabase.
-3. Add a scheduled parser health check and alert on markup changes.
-4. Contact elCinema before public or commercial launch.
